@@ -79,70 +79,105 @@
       <div class="narrow">
       <h3>Covariance steering for safe spacecraft rendezvous</h3>
       <p class="meta">Advisor: <a href="https://engineering.uci.edu/node/15202">Yuri Shimane</a>, Assistant Professor of Mechanical and Aerospace Engineering, UC Irvine, eXploration Logistics and Control (XLC) group. September 2025 to present.</p>
-      <p>When two spacecraft meet in orbit, navigation is imperfect and thrusters are noisy, and a small error at a few meters per second can end in a collision. We design the nominal trajectory and the spread of possible errors at the same time, so that safety constraints hold with a chosen probability rather than only in the ideal case.</p>
-      <h3 class="sub">What is established</h3>
-      <ol class="pipeline" aria-label="Method pipeline">
-        <li>Relative motion in quasi-nonsingular relative orbit elements (QNS-ROE) with J₂, as a discrete-time linear model; for low orbits, a 9-state model adds differential-drag drift rates fitted to the high-fidelity simulation</li>
-        <li>Output feedback through an offline-precomputed Kalman filter</li>
-        <li>Chance constraint on control magnitude, recast as a second-order cone through a χ² quantile bound</li>
-        <li>Sequential convex programming with a linearized e/i-vector passive-safety constraint, plus a path bound on the total covariance written as a convex LMI</li>
-        <li>Hands-off (sparse) feedback: IRL1P ranks the steps, then a polish step switches feedback off on the largest set that still passes every check with the gains actually flown</li>
-        <li>Policy designed offline on the ground and exported as a file; on board, the spacecraft only filters and applies <i>u</i> = <i>v</i> + <i>K</i>(<i>x̂</i> − <i>μ</i>)</li>
-        <li>Closed-loop execution in a nonlinear high-fidelity simulation, checked with Monte Carlo runs</li>
-      </ol>
-      <h3 class="sub">Current work</h3>
-      <ul class="plain">
-        <li><b>Sparse feedback with drag:</b> combining the two in the 350 km low-orbit case.</li>
-        <li><b>Consistent process noise:</b> the same design noise per step is not the same noise per orbit when the step size changes, so I am making it consistent across the two settings, calibrated from residuals between the nonlinear simulation and the linear model.</li>
-        <li><b>Next:</b> solar radiation pressure and other perturbations, robust e/i constraints inside the nonlinear closed loop, larger Monte Carlo samples, and the conference paper.</li>
+      <p>When two spacecraft meet in orbit, navigation is imperfect and thrusters are noisy, and a small error at a few meters per second can end in a collision. We design the nominal trajectory and the spread of possible errors at the same time, so that safety constraints hold with a chosen probability rather than only in the ideal case. At 350 km altitude, differential atmospheric drag becomes the largest unmodeled effect, and our current work is about handling it: in the dynamics model, and in deciding how much feedback the spacecraft can safely skip.</p>
+
+      <ul class="stats" aria-label="Scenario">
+        <li><b>350 km</b><span>altitude, i = 26°</span></li>
+        <li><b>6 orbits</b><span>71 control steps of 464 s</span></li>
+        <li><b>1000 → 100 m</b><span>along track; e/i 400 → 100 m</span></li>
+        <li><b>≤ 100 mm/s</b><span>per impulse, 1% chance constraint</span></li>
+        <li><b>200 runs</b><span>nonlinear Monte Carlo per case</span></li>
       </ul>
+
+      <h3 class="sub">The framework in brief</h3>
+      <ol class="pipeline" aria-label="Method pipeline">
+        <li><b>Covariance steering:</b> the feedforward maneuvers and the feedback gains are optimized together, with output feedback from a Kalman filter computed offline.</li>
+        <li><b>Constraints:</b> a 1% chance constraint on the thrust magnitude (a second-order cone), an e/i-vector cone for passive safety if a maneuver fails, and a bound on the terminal covariance; solved by sequential convex programming.</li>
+        <li><b>Ground design, on-board execution:</b> the policy is computed once and exported; on board, the spacecraft only filters measurements and applies <i>u</i> = <i>v</i> + <i>K</i>(<i>x̂</i> − <i>μ</i>).</li>
+      </ol>
       </div>
 
-      <h3 class="sub">Figures from the established framework (J₂ model)</h3>
+      <div class="narrow">
+      <h3 class="sub">1 · Differential drag in the dynamics</h3>
+      <p>Relative motion is written in quasi-nonsingular relative orbital elements (QNS-ROE) as a linear time-varying model. The J₂ state transition matrix (after Gaias et al.) captures the differential precession of the node, perigee and argument of latitude. Drag enters through three parameters, the mean rates <i>a</i>δ<i>ȧ</i>, <i>a</i>δ<i>ė</i><sub>x</sub> and <i>a</i>δ<i>ė</i><sub>y</sub>, which I fit to the high-fidelity simulation by regressing the residual between the nonlinear trajectory and the J₂-only prediction.</p>
+      <p><b>The key modeling choice:</b> the fitted drag is treated as a <b>known drift</b> that shifts only the mean, and its uncertainty (±20%) enters the process noise. An earlier version carried the drag parameters as three extra states. Their covariance was uncontrollable, so feedback was needed at every step, and the 9-state covariance was ill-conditioned (condition number up to 1.2 × 10⁵). Keeping the steered covariance six-dimensional removed both problems.</p>
+      <div class="rtable" role="region" aria-label="Model error" tabindex="0">
+        <table>
+          <caption>RMS model error with respect to the nonlinear truth, m</caption>
+          <thead><tr><th scope="col">Test</th><th scope="col">Model</th><th scope="col"><i>a</i>δ<i>a</i></th><th scope="col"><i>a</i>δλ</th><th scope="col"><i>a</i>δ<i>e</i><sub>x</sub></th><th scope="col"><i>a</i>δ<i>e</i><sub>y</sub></th></tr></thead>
+          <tbody>
+            <tr><th scope="row" rowspan="2">5 orbits, drag only</th><td class="m">without drag</td><td>34.5</td><td>631</td><td>2.33</td><td>2.42</td></tr>
+            <tr><td class="m">fitted drag</td><td>0.045</td><td>0.30</td><td>0.42</td><td>0.012</td></tr>
+            <tr><th scope="row" rowspan="2">one step, 350 km scenario</th><td class="m">J₂ only</td><td>1.669</td><td>0.685</td><td>1.183</td><td>1.142</td></tr>
+            <tr><td class="m">J₂ + drag drift</td><td>0.048</td><td>0.098</td><td>0.040</td><td>0.043</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>The fitted drift is <i>a</i>δ<i>ȧ</i> = −3.52 mm/s, consistent with the chaser's larger area-to-mass ratio. Left uncompensated over the 6-orbit transfer, it would shift <i>a</i>δ<i>a</i> by about 116 m and, through the along-track drift, <i>a</i>δλ by about 3.3 km. With the drift in the model, the feedforward plans around it.</p>
+      </div>
+      <div class="figs two">
+        <figure><button class="zoom" data-group="res"><img src="assets/research/drag-350-traj.png" alt="Three-dimensional view of the 350 km rendezvous in the radial, along-track and normal frame, with Monte Carlo runs following the mean transfer"></button>
+          <figcaption><b>The 350 km rendezvous.</b> Mean transfer (magenta) from the initial (black) to the final relative orbit (green), with the nonlinear Monte Carlo runs.</figcaption></figure>
+        <figure><button class="zoom" data-group="res"><img src="assets/research/drag-350-robust-am12.png" alt="Standard deviation of each relative orbit element over six orbits with the chaser area-to-mass ratio 20 percent higher than designed, showing the sample spread following the planned spread"></button>
+          <figcaption><b>Drag 20% stronger than designed.</b> The plant's area-to-mass ratio is scaled by 1.2 while the design is unchanged; the sample 1σ still follows the planned 1σ.</figcaption></figure>
+      </div>
+      <div class="figs one">
+        <figure><button class="zoom" data-group="res"><img src="assets/research/drag-350-roe.png" alt="Relative orbit elements over six orbits at 350 km: planned mean, planned three-sigma band, 200 closed-loop Monte Carlo runs and open-loop runs that drift away, with steps without feedback shaded"></button>
+          <figcaption><b>Closed loop with J₂ and differential drag (λ = 20).</b> Planned mean (magenta) and ±3σ band, 200 nonlinear closed-loop runs (gray) and open-loop runs with no feedback (orange). The sloped <i>a</i>δ<i>a</i> segments are the drag drift; gray shading marks steps without feedback. Without feedback the along-track 1σ grows to 364 m; with it, 2.4 m against a 15 m requirement.</figcaption></figure>
+      </div>
+
+      <div class="narrow">
+      <h3 class="sub">2 · Sparse feedback that stays safe under a drag error</h3>
+      <p>Each feedback step means another thruster firing. Following Kumagai and Oguri, an iteratively reweighted ℓ<sub>1,p</sub> penalty (IRL1P) ranks the steps whose feedback matters least, and a polishing step switches those gains off exactly. Drag broke the original method in two ways, and we adapted it:</p>
+      <ul class="plain">
+        <li><b>A drag-fit error is persistent, not random.</b> While feedback is off, its effect on the mean accumulates linearly in <i>a</i>δ<i>a</i> and quadratically in <i>a</i>δλ, and the covariance-based penalty cannot see it. I derived the bias propagation of the closed loop and accept a sparse pattern only if the terminal second moment, including the bias of a ±20% drag error, still meets the requirement and the chance constraint.</li>
+        <li><b>Long gaps are dangerous.</b> The lowest-ranked steps form one interval from 2 to 5.4 orbits; with it, the bias check rejected every pattern beyond 6 switched-off steps. Limiting runs without feedback to <i>R</i> = 3 steps (a quarter orbit) turned this into 41 to 49 switched-off steps. <i>R</i> = 3 was chosen by a parametric study as the largest limit for which the fuel use with a drag error does not increase.</li>
+      </ul>
+      </div>
+      <ul class="stats" aria-label="Sparse feedback results">
+        <li><b>47 of 71</b><span>steps without feedback (λ = 20)</span></li>
+        <li><b>−44%</b><span>feedback Δv, mean total 462.7 → 429.7 mm/s</span></li>
+        <li><b>0 of 14,200</b><span>impulses above the 100 mm/s limit</span></li>
+        <li><b>0.07 m</b><span>predicted vs simulated drag bias</span></li>
+      </ul>
+      <p class="narrow">Under ±20% errors of the area-to-mass ratio, every run met the terminal requirement with no impulse above the limit. The along-track mean error of about ±3.9 m matched the bias predicted by the linear model, and the RMS terminal error of 4.6 m stayed well below the required 15 m. With the larger design noise σ<sub>w</sub> = 1 m, IRL1P alone proposed only a few steps; letting the bias check decide switched off 49 steps and cut the mean Δv by 14%.</p>
+      <div class="figs two">
+        <figure><button class="zoom" data-group="res"><img src="assets/research/drag-sparse-gain.png" alt="Feedback gain norm per step over six orbits for lambda 0, 5, 20 and 100, with gains switched off in short runs"></button>
+          <figcaption><b>Feedback gain per step.</b> λ = 0: feedback on all 71 steps. λ = 5, 20 and 100 keep it on 30, 24 and 22 steps, in runs of at most three steps off.</figcaption></figure>
+        <figure><button class="zoom" data-group="res"><img src="assets/research/drag-sparse-control.png" alt="Impulse magnitude per step over six orbits for 200 closed-loop runs and the feedforward, against the 100 mm/s limit"></button>
+          <figcaption><b>Impulses with sparse feedback (λ = 20).</b> Closed-loop runs (gray) and feedforward (magenta) against the 100 mm/s limit (red); shaded steps fire no feedback.</figcaption></figure>
+        <figure><button class="zoom" data-group="res"><img src="assets/research/drag-sparse-maxrun.png" alt="Steps switched off and acceptance margin versus maximum run length, and mean delta-v for the nominal plant and plants with area-to-mass ratio scaled by 0.8 and 1.2"></button>
+          <figcaption><b>Choosing the gap limit <i>R</i>.</b> Longer gaps switch off more steps but shrink the safety margin and, with a drag error, cost more fuel afterwards.</figcaption></figure>
+        <figure><button class="zoom" data-group="res"><img src="assets/research/drag-sparse-cov.png" alt="Planned and sampled standard deviation of each relative orbit element over six orbits with sparse feedback"></button>
+          <figcaption><b>Planned vs simulated spread (λ = 20).</b> Between feedback steps the planned 1σ rises and each feedback step pulls it back; the 200 nonlinear runs follow it to the required terminal values (diamonds).</figcaption></figure>
+      </div>
+
+      <h3 class="sub">Foundation: J₂ baseline at 7000 km</h3>
       <div class="figs two">
         <figure><button class="zoom" data-group="res"><img src="assets/research/mc-open-loop.png" alt="Open-loop Monte Carlo trajectories spreading away from the planned transfer"></button>
           <figcaption><b>Without feedback.</b> Nonlinear Monte Carlo runs (gray) drift away from the planned mean transfer (magenta).</figcaption></figure>
         <figure><button class="zoom" data-group="res"><img src="assets/research/mc-closed-loop.png" alt="Closed-loop Monte Carlo trajectories staying on the planned transfer"></button>
           <figcaption><b>With covariance-steering feedback.</b> The same runs stay on the planned transfer from the initial orbit (blue) to the final orbit (green).</figcaption></figure>
-        <figure><button class="zoom" data-group="res"><img src="assets/research/covariance-history-j2.png" alt="Covariance history of each relative orbit element over three orbits, split into estimated state and estimation error, with nonlinear Monte Carlo samples"></button>
-          <figcaption><b>Output feedback.</b> 1σ history of each relative orbit element in the nonlinear simulation, split into the estimated-state and estimation-error parts of the covariance.</figcaption></figure>
-        <figure><button class="zoom" data-group="res"><img src="assets/research/ei-passive-safety.png" alt="e/i angle and allowance over time for a nominal cone constraint and a chance-constrained cone"></button>
-          <figcaption><b>Passive safety.</b> e/i-vector angle along the transfer for a nominal cone constraint and the chance-constrained cone, against the allowed maximum (dashed).</figcaption></figure>
       </div>
 
-      <h3 class="sub">Two settings, one transfer</h3>
-      <p class="narrow">The same rendezvous is flown in two settings: a baseline at a = 7000 km (3 orbits, 107 steps) with J₂, Moon and Sun, and a low orbit at 350 km (6 orbits, 71 steps) where differential drag also matters. The chaser closes from 1000 m to 100 m along track and from 400 m to 100 m in the e/i vectors, under a 100 mm/s per-step thrust limit, a 1% chance constraint, a 30° e/i cone and noisy relative-orbit measurements.</p>
-
-      <h3 class="sub">Sparse (hands-off) feedback</h3>
-      <p class="narrow">Feedback on every step means many small impulses. I swept the sparsity weight λ from 0.01 to 100 at two design noise levels and checked every policy with the gains actually flown: terminal covariance, the control chance constraint and 20 nonlinear Monte Carlo runs. All patterns passed, with 0 of 2140 sampled controls above the thrust limit. At σ<sub>w</sub> = 0.1 m, λ = 20 switches feedback off after about 1.7 orbits (44 of 107 steps) and λ = 100 switches off 31 steps in four blocks. At σ<sub>w</sub> = 1 m, small λ removes only a few steps at the end, but λ = 100 removes 72 of 107 and lowers the mean Δv from 530 to 457 mm/s.</p>
-      <div class="figs two">
-        <figure><button class="zoom" data-group="res"><img src="assets/research/sparse-gain-sw01.png" alt="Feedback gain norm per step over three orbits for lambda 0, 5, 20 and 100 at design noise 0.1 m"></button>
-          <figcaption><b>Feedback gain per step, σ<sub>w</sub> = 0.1 m.</b> λ = 5 drops the last steps, λ = 20 stops feedback after about 1.7 orbits, λ = 100 in four blocks.</figcaption></figure>
-        <figure><button class="zoom" data-group="res"><img src="assets/research/sparse-gain-sw1.png" alt="Feedback gain norm per step over three orbits for lambda 0, 5, 20 and 100 at design noise 1 m"></button>
-          <figcaption><b>Feedback gain per step, σ<sub>w</sub> = 1 m.</b> λ = 100 keeps feedback on only 35 of 107 steps, all of them suggested by IRL1P.</figcaption></figure>
-        <figure><button class="zoom" data-group="res"><img src="assets/research/sparse-irl1p-polish.png" alt="Steps IRL1P suggests switching off, shaded, with the flown gain after polish for lambda 20"></button>
-          <figcaption><b>IRL1P suggestion vs polish (λ = 20).</b> Shaded: the 46 steps IRL1P suggests switching off. Line: the flown gain after polish, which keeps 44 of them off.</figcaption></figure>
-        <figure><button class="zoom" data-group="res"><img src="assets/research/sparse-sweep-sigma.png" alt="Planned 1-sigma of each relative orbit element over three orbits for each sparsity weight, with the required terminal values"></button>
-          <figcaption><b>What it costs.</b> Planned 1σ with the flown gains for every λ (σ<sub>w</sub> = 0.1 m). It grows once feedback stops but ends inside the requirement (diamonds).</figcaption></figure>
-      </div>
-
-      <h3 class="sub">Differential drag at 350 km: first closed-loop results</h3>
-      <p class="narrow">At 350 km the fitted drift is about −3.5 mm/s in aδa, roughly 19 m of decay per orbit. The 9-state model plans around that drift over 6 orbits. In 20 nonlinear Monte Carlo runs the spread stays within the planned ±3σ band (0.07% of points outside, below the 0.27% of a Gaussian), with terminal 1σ under 2.5 m.</p>
-      <div class="figs one">
-        <figure><button class="zoom" data-group="res"><img src="assets/research/drag-leo350-closed-loop.png" alt="Closed-loop relative orbit elements and control over six orbits at 350 km with differential drag, with Monte Carlo runs inside the planned three-sigma band"></button>
-          <figcaption><b>Closed loop with J₂ and differential drag (350 km).</b> Planned mean (magenta), 20 nonlinear Monte Carlo runs (gray) and the planned ±3σ band; the sloped δa segments are the drag drift.</figcaption></figure>
+      <div class="narrow">
+      <h3 class="sub">Current work</h3>
+      <ul class="plain">
+        <li><b>On-board drag estimation:</b> estimating the drag parameters in flight instead of fitting them to the truth model, and moving the bias into the convex problem rather than checking it afterwards.</li>
+        <li><b>Model refinements:</b> the small terminal biases of the linear model in the e and i vectors, and the generalized output-feedback covariance steering of Qi and Oguri, which relaxes the Kalman orthogonality assumption.</li>
+        <li><b>Paper:</b> revising the conference manuscript with Prof. Shimane; later steps include non-Gaussian uncertainty and hardware-in-the-loop tests.</li>
+      </ul>
       </div>
 
       <div class="mine narrow">
         <h3>What I did</h3>
         <p>This is a one-on-one project with Prof. Shimane, who provides guidance, research direction, problem settings and feedback; other faculty occasionally review the work. I wrote most of the code from the start, in two Julia packages: SpacecraftRendezVous.jl for dynamics and simulation, and the covariance-control solver.</p>
         <ul class="plain">
-          <li>Formulated and solved the covariance-steering problem in JuMP with the Clarabel solver: Kalman-filter output feedback, second-order-cone chance constraints, and the SCP loop with passive safety.</li>
-          <li>Implemented the QNS-ROE dynamics with J₂, with unit tests and continuous integration, and the 9-state differential-drag model with drift rates fitted to the high-fidelity simulation, now flown in the nonlinear closed loop at 350 km.</li>
-          <li>Built the ground-design and on-board-execution split: the offline solver exports the policy, and the nonlinear simulation reads it and runs the filter and feedback loop.</li>
-          <li>Implemented hands-off feedback (IRL1P ranking after Kumagai and Oguri, plus a polish step), checked every pattern with the flown gains, and swept the sparsity weight at two noise levels.</li>
-          <li>Added the path bound on the total covariance as a convex LMI and built the comparison and diagnostic plots for the sweep.</li>
-          <li>Built the nonlinear Monte Carlo pipeline: 200 closed-loop runs met the 1% chance constraint with no violations.</li>
+          <li>Wrote the differential-drag model: the drag fit to the high-fidelity simulation, the drift and its uncertainty in the design model, and the switch from the 9-state form to a six-dimensional covariance.</li>
+          <li>Derived and implemented the bias propagation of a persistent drag-fit error and the second-moment acceptance test, confirmed in the nonlinear simulation to within 0.07 m.</li>
+          <li>Adapted IRL1P sparse feedback to drag (trace regularizer, run-length limit, polish and acceptance with the flown gains) and ran the parametric studies over λ, the noise level, the run limit and ±20% drag errors, each with 200 nonlinear runs.</li>
+          <li>Formulated and solved the covariance-steering problem in JuMP with Clarabel: Kalman-filter output feedback, the chance constraint and passive safety in an SCP loop.</li>
+          <li>Built the ground-design and on-board-execution split and the nonlinear Monte Carlo pipeline in SpacecraftRendezVous.jl, with unit tests and continuous integration for the dynamics.</li>
           <li>Presented the work at an AIAA conference in April 2026 and am writing the paper as first author with Prof. Shimane.</li>
         </ul>
       </div>

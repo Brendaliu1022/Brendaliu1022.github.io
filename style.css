@@ -305,3 +305,20 @@ ul.tags li::before{content:"";position:absolute;left:8px;top:50%;width:5px;heigh
 
 /* hero title sub-line */
 .hero h1 .h1-sub{display:block;margin-top:10px;font-size:.42em;font-weight:600;letter-spacing:.14em;text-transform:uppercase;color:var(--brass)}
+
+/* ---- research: key-number strip and model-error table ---- */
+.stats{list-style:none;margin:22px 0 26px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+.stats li{background:var(--panel);border:1px solid var(--rule);border-left:3px solid var(--brass);border-radius:4px;padding:10px 12px}
+.stats b{display:block;font:700 1.15rem/1.2 "Archivo",sans-serif;color:var(--ink)}
+.stats span{display:block;font-size:.82rem;line-height:1.35;color:var(--steel);margin-top:2px}
+#research .body,#research .narrow{min-width:0}
+.rtable{max-width:100%;overflow-x:auto;margin:14px 0 16px;border:1px solid var(--rule);border-radius:4px;background:var(--panel)}
+.rtable:focus-visible{outline:2px solid var(--brass);outline-offset:2px}
+.rtable table{border-collapse:collapse;width:100%;min-width:520px;font:.86rem/1.35 "Archivo",sans-serif;font-variant-numeric:tabular-nums}
+.rtable caption{caption-side:top;text-align:left;padding:10px 12px 6px;font-weight:600;color:var(--ink)}
+.rtable th,.rtable td{padding:7px 12px;border-top:1px solid var(--rule);text-align:right}
+.rtable th[scope=row],.rtable td.m{text-align:left}
+.rtable thead th{color:var(--steel);font-weight:600;border-top:0}
+.rtable thead th:first-child,.rtable thead th:nth-child(2){text-align:left}
+.rtable th[scope=row]{font-weight:600;color:var(--ink);vertical-align:top}
+.rtable tbody tr:nth-child(2n) td{color:var(--brass-deep);font-weight:600}
